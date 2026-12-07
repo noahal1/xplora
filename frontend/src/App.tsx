@@ -1,9 +1,10 @@
-import { useEffect, lazy, Suspense } from "react";
+import { useEffect, lazy, useState, Suspense, type ComponentType } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "./context/AuthContext";
 import { ToastProvider } from "./context/ToastContext";
 import { HistoryProvider } from "./context/HistoryContext";
 import { EnrichProvider } from "./context/EnrichContext";
+import { TabActivationProvider } from "./context/TabActivation";
 import { Toaster } from "./components/ui/sonner";
 import Aurora from "./components/Aurora";
 import { Header } from "./components/Header";
@@ -31,6 +32,72 @@ const RecommendTab = lazy(() => import("./components/RecommendTab").then((m) => 
 const TopRatedTab = lazy(() => import("./components/TopRatedTab").then((m) => ({ default: m.TopRatedTab })));
 const SharePage = lazy(() => import("./pages/SharePage").then((m) => ({ default: m.SharePage })));
 const SetupWizardPage = lazy(() => import("./pages/SetupWizardPage").then((m) => ({ default: m.SetupWizardPage })));
+
+/**
+ * Main-area tabs keyed by pathname. Once visited, a tab stays mounted and is
+ * only hidden — switching back never refetches its 5k-item lists or rebuilds
+ * its WebGL / ScrollTrigger scenes, which is what made every switch stutter.
+ */
+const LIVE_TABS: Record<string, ComponentType> = {
+  "/watched": WatchedTab,
+  "/wishlist": WishlistTab,
+  "/discover": DiscoverTab,
+  "/recommend": RecommendTab,
+  "/top-rated": TopRatedTab,
+  "/profile": MyPage,
+  "/settings": ProfilePage,
+  "/admin/users": AdminUsersPage,
+  "/admin/logs": AdminLogsPage,
+  "/admin/diagnostics": AdminDiagnosticsPage,
+};
+const DEFAULT_TAB = "/watched";
+
+/** Legacy paths that still redirect to a canonical tab (search kept in target). */
+const TAB_REDIRECTS: Record<string, string> = {
+  "/": "/watched",
+  "/playlists": "/profile?tab=playlists",
+  "/stats": "/profile?tab=stats",
+  "/manage": "/profile?tab=manage",
+  "/media-servers": "/profile?tab=servers",
+  "/admin": "/admin/users",
+};
+
+/** Renders every visited tab once, hiding inactive ones instead of unmounting. */
+function LiveTabs() {
+  const location = useLocation();
+  const pathname = location.pathname;
+  // A legacy path redirects to a canonical tab; treat the redirect target as
+  // the active tab for this render so no wrong tab flashes before navigation.
+  const redirect = TAB_REDIRECTS[pathname];
+  const effectivePath = redirect ? redirect.split("?")[0] : pathname;
+  const knownPath = !!LIVE_TABS[effectivePath];
+  const activePath = knownPath ? effectivePath : DEFAULT_TAB;
+
+  const [visited, setVisited] = useState<string[]>(() => [activePath]);
+  // Render-phase state adjustment: add the newly active tab before committing
+  // so it mounts immediately instead of flashing one empty frame.
+  if (!visited.includes(activePath)) {
+    setVisited((prev) => [...prev, activePath]);
+  }
+
+  return (
+    <TabActivationProvider activeTab={activePath}>
+      {/* Navigate renders null — a redirect must NOT replace the tab list,
+          otherwise every kept-alive tab unmounts on the way to the target. */}
+      {redirect && <Navigate to={redirect} replace />}
+      {!redirect && !knownPath && <Navigate to={DEFAULT_TAB} replace />}
+      {visited.map((path) => {
+        const Tab = LIVE_TABS[path];
+        const active = path === activePath;
+        return (
+          <div key={path} hidden={!active} style={active ? undefined : { display: "none" }}>
+            <Tab />
+          </div>
+        );
+      })}
+    </TabActivationProvider>
+  );
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isLoading, mustChangePassword } = useAuth();
@@ -92,26 +159,7 @@ function MainApp() {
                   <div className="w-6 h-6 border-2 border-border border-t-primary rounded-full animate-stream-spin" />
                 </div>
               }>
-                <Routes>
-                  <Route path="/" element={<Navigate to="/watched" replace />} />
-                  <Route path="/watched" element={<WatchedTab />} />
-                  <Route path="/wishlist" element={<WishlistTab />} />
-                  <Route path="/discover" element={<DiscoverTab />} />
-                  {/* 旧链接重定向：片单已并入「我的」页 tab */}
-                  <Route path="/playlists" element={<Navigate to="/profile?tab=playlists" replace />} />
-                  <Route path="/recommend" element={<RecommendTab />} />
-                  <Route path="/top-rated" element={<TopRatedTab />} />
-                  {/* 操作页面已并入「我的」页 tab，旧链接重定向 */}
-                  <Route path="/stats" element={<Navigate to="/profile?tab=stats" replace />} />
-                  <Route path="/manage" element={<Navigate to="/profile?tab=manage" replace />} />
-                  <Route path="/media-servers" element={<Navigate to="/profile?tab=servers" replace />} />
-                  <Route path="/admin/users" element={<AdminUsersPage />} />
-                  <Route path="/admin/logs" element={<AdminLogsPage />} />
-                  <Route path="/admin/diagnostics" element={<AdminDiagnosticsPage />} />
-                  <Route path="/admin" element={<Navigate to="/admin/users" replace />} />
-                  <Route path="/profile" element={<MyPage />} />
-                  <Route path="/settings" element={<ProfilePage />} />
-                </Routes>
+                <LiveTabs />
               </Suspense>
             </div>
           </div>

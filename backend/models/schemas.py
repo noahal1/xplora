@@ -66,6 +66,11 @@ class WishlistItem(SQLModel):
     year: Optional[int] = Field(None, description="Release year")
     genre: Optional[str] = Field(None, description="Genre(s)")
     tmdb_id: Optional[str] = Field(None, description="TMDB ID for dedup matching")
+    original_title: Optional[str] = Field(
+        None,
+        description="Original-language title, used to recognize an item "
+                    "already stored under a different localized title",
+    )
 
 
 class WishlistData(SQLModel):

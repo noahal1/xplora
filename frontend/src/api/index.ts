@@ -147,8 +147,14 @@ export async function* streamEvents(
 
 /** Add a single watched media item */
 export async function addWatchedMedia(
-  item: { title: string; year?: number | null; genre?: string | null; tmdb_id?: string | null }
-): Promise<MediaDetail> {
+  item: {
+    title: string;
+    year?: number | null;
+    genre?: string | null;
+    tmdb_id?: string | null;
+    original_title?: string | null;
+  }
+): Promise<MediaDetail & { converted_from_wishlist?: boolean }> {
   return fetchJSON(`${API_BASE}/media`, {
     method: "POST",
     headers: getAuthHeaders(),

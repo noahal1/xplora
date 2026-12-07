@@ -327,6 +327,103 @@ def get_media_by_title(
             session.close()
 
 
+def _title_key(value: str, known_year: Optional[int] = None) -> tuple[str, str]:
+    """Return ``(canonical_form, digit_signature)`` for cross-title comparison.
+
+    Drops punctuation, casing and season suffixes, so ``花样年华``,
+    ``花样年华。`` and ``Friends Season 3`` / ``Friends`` agree. A trailing
+    four-digit token is only treated as a release year when it matches a year
+    we already know for this film — otherwise it belongs to the title
+    (``Blade Runner 2049``). The digit signature keeps franchise entries
+    apart: ``沙丘`` and ``沙丘2`` must never collapse into one another.
+    """
+    from matching import (extract_season_number, normalize_unicode,
+                          remove_special_chars, strip_season)
+
+    text = value.strip()
+    if extract_season_number(text) is not None:
+        text = strip_season(text)
+    text = normalize_unicode(text)
+    text = remove_special_chars(text)
+    tokens = text.split()
+    if (
+        len(tokens) > 1
+        and len(tokens[-1]) == 4
+        and tokens[-1].isdigit()
+        and known_year is not None
+        and int(tokens[-1]) == known_year
+    ):
+        tokens = tokens[:-1]
+    canon = " ".join(tokens).lower()
+    digits = "".join(ch for ch in canon if ch.isdigit())
+    return canon, digits
+
+
+def find_wishlist_match(
+    titles: list[str],
+    user_id: int,
+    year: Optional[int] = None,
+    threshold: float = 0.85,
+    db: Optional[Session] = None,
+) -> Optional[MediaItemRecord]:
+    """Find the user's wishlist item matching any of the candidate ``titles``.
+
+    ``get_media_by_title`` matches on one exact string, which fails when the
+    same film is stored under a different localized title (for example
+    ``花样年华`` in the wishlist and a search result spelled
+    ``花样年华 (2000)``). External sources hand us both the localized and the
+    original title, so compare every wishlist row against every candidate.
+
+    Two guards keep this from collapsing a franchise: titles whose digits
+    differ (``沙丘`` / ``沙丘2``) never match, and a shared year, when both
+    sides know one, must agree within a year.
+    """
+    candidates = [t.strip() for t in titles if t and t.strip()]
+    if not candidates:
+        return None
+
+    # Local import keeps the stdlib-only matching module out of the import
+    # cycle between crud and the routers.
+    from matching import title_similarity
+
+    session, close_db = resolve_db(db)
+    try:
+        rows = session.exec(
+            select(MediaItemRecord).where(
+                MediaItemRecord.user_id == user_id,
+                MediaItemRecord.status == "wish",
+            )
+        ).all()
+
+        best: Optional[MediaItemRecord] = None
+        best_score = 0.0
+        for row in rows:
+            if year and row.year and abs(year - row.year) > 1:
+                continue
+            # Either side's year may reveal a release year baked into the
+            # other side's title.
+            row_canon, row_digits = _title_key(row.title, year or row.year)
+            if not row_canon:
+                continue
+            score = 0.0
+            for raw in candidates:
+                cand_canon, cand_digits = _title_key(raw, row.year or year)
+                if row_digits != cand_digits:
+                    continue
+                if row_canon == cand_canon:
+                    score = 1.0
+                    break
+                score = max(score, title_similarity(raw, row.title))
+            if score > best_score:
+                best, best_score = row, score
+        if best is not None and best_score >= threshold:
+            return best
+        return None
+    finally:
+        if close_db:
+            session.close()
+
+
 def get_media_for_user(media_id: int, user_id: int, db: Optional[Session] = None) -> Optional[MediaItemRecord]:
     """Get a media item by ID, ensuring it belongs to the user."""
     session, close_db = resolve_db(db)

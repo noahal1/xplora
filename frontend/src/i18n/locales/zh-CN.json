@@ -76,6 +76,7 @@
     "search_placeholder_external": "搜索 TMDB / TVmaze...",
     "add_to_list": "添加",
     "added": "已添加「{{title}}」",
+    "converted_from_wishlist": "已把「{{title}}」从想看转为已看",
     "add_failed": "添加失败：{{message}}",
     "search_hint": "从 TMDB 或 TVmaze 搜索电影并添加到已看列表",
     "view_list": "列表",

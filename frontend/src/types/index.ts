@@ -160,6 +160,7 @@ export interface DBSessionDetail {
 
 export interface MediaSearchResult {
   title: string;
+  original_title?: string | null;
   year: number | null;
   genre: string;
   poster_url: string | null;

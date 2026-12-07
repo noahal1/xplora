@@ -81,8 +81,18 @@ export function SearchModal({ open, onClose, onAddSuccess, t }: SearchModalProps
     if (addingSearchIds.has(key)) return;
     setAddingSearchIds((prev) => new Set(prev).add(key));
     try {
-      await api.addWatchedMedia({ title: result.title, year: result.year, genre: result.genre || null, tmdb_id: result.source === "tmdb" ? result.source_id : null });
-      showToast(t("watched.added", { title: result.title }), "success");
+      const saved = await api.addWatchedMedia({
+        title: result.title,
+        year: result.year,
+        genre: result.genre || null,
+        tmdb_id: result.source === "tmdb" ? result.source_id : null,
+        original_title: result.original_title || null,
+      });
+      if (saved.converted_from_wishlist) {
+        showToast(t("watched.converted_from_wishlist", { title: saved.title || result.title }), "success");
+      } else {
+        showToast(t("watched.added", { title: result.title }), "success");
+      }
       startPolling();
       onAddSuccess();
     } catch (err: unknown) {

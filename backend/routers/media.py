@@ -29,6 +29,7 @@ from crud import (
     get_media as db_get_media,
     get_media_titles as db_get_media_titles,
     get_media_by_title,
+    find_wishlist_match,
     get_media_for_user,
     get_enrich_progress as db_get_enrich_progress,
     get_unenriched_media_ids as db_get_unenriched_media_ids,
@@ -503,7 +504,14 @@ async def add_watched_media(
     **Duplicate prevention:**
     - If the title already exists in the wishlist → automatically
       converts it to watched (no duplicate created).
-    - If the title already exists in watched → returns 409 Conflict.
+    - If it is already in watched → returns 409 Conflict, after
+      removing a now-redundant wishlist entry for the same film.
+
+    Matching is deliberately generous because the wishlist often stores a
+    film under a different localized title than the external search result
+    (``花样年华`` vs ``In the Mood for Love``). The caller may send
+    ``original_title`` so both variants can be checked, and TMDB IDs are
+    compared first when present.
 
     Unlike ``POST /media/replace`` this does **not** clear existing
     items — it appends to the watched list.
@@ -512,6 +520,10 @@ async def add_watched_media(
         raise HTTPException(status_code=400, detail="标题不能为空")
 
     title = request.title.strip()
+    candidate_titles = [title]
+    original_title = (request.original_title or "").strip()
+    if original_title and original_title != title:
+        candidate_titles.append(original_title)
 
     # ── Duplicate check (TMDB ID priority, then title fallback) ──
     existing = get_media_by_title(
@@ -519,6 +531,17 @@ async def add_watched_media(
         tmdb_id=request.tmdb_id,
         db=db,
     )
+    if not existing:
+        # Same film under another localized title, already in the wishlist.
+        # Without this the add would create a second row and leave the wish
+        # entry behind, which is exactly the duplicate users run into.
+        existing = find_wishlist_match(
+            candidate_titles,
+            current_user["id"],
+            year=request.year,
+            db=db,
+        )
+
     if existing:
         if existing.status == "wish":
             # 已在想看 → 自动转为已看
@@ -530,6 +553,17 @@ async def add_watched_media(
             )
             if not converted:
                 raise HTTPException(status_code=500, detail="转换失败")
+
+            # Remember the external ID so the next add matches by ID even if
+            # the title differs; wishlist entries imported from a list often
+            # have none.
+            if request.tmdb_id and not converted.tmdb_id:
+                db_update_media(
+                    media_id=converted.id,
+                    user_id=current_user["id"],
+                    tmdb_id=request.tmdb_id,
+                    db=db,
+                )
 
             # Embed the newly-watched item
             background_tasks.add_task(_background_embed_movies, current_user["id"], [converted.id])
@@ -546,12 +580,28 @@ async def add_watched_media(
                 "status": converted.status,
                 "converted_from_wishlist": True,
             }
-        else:
-            # 已看中已存在 → 拒绝
+
+        # 已看中已存在 → 清理同一部电影残留的想看记录，再拒绝
+        stale = find_wishlist_match(
+            candidate_titles,
+            current_user["id"],
+            year=request.year,
+            db=db,
+        )
+        if stale is not None:
+            db_delete_media(stale.id, current_user["id"], db=db)
+            log_operation(
+                current_user["id"], current_user["username"],
+                "delete_media", f"清理重复想看: {stale.title}", db=db,
+            )
             raise HTTPException(
                 status_code=409,
-                detail=f"「{title}」已在已看列表中",
+                detail=f"「{title}」已在已看列表中（已清理重复的想看记录）",
             )
+        raise HTTPException(
+            status_code=409,
+            detail=f"「{title}」已在已看列表中",
+        )
 
     records = save_media(
         [MediaRating(
@@ -1402,6 +1452,8 @@ async def replace_wishlist(
                 title=m.title.strip(),
                 year=m.year,
                 genre=m.genre,
+                tmdb_id=m.tmdb_id,
+                original_title=m.original_title,
             )
         )
     db_delete_media_by_status(current_user["id"], "wish", db=db)
@@ -1503,6 +1555,8 @@ async def import_wishlist(
                 title=title,
                 year=m.year,
                 genre=m.genre,
+                tmdb_id=m.tmdb_id,
+                original_title=m.original_title,
             )
         )
     if not items:

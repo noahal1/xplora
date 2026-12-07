@@ -193,10 +193,18 @@ export default function Aurora(props: AuroraProps) {
     ctn.appendChild(gl.canvas);
 
     let animateId = 0;
+    // Background aurora sits at 15% opacity behind every tab. Rendering the
+    // simplex-noise shader at 60fps competes with tab switches on integrated
+    // GPUs; 30fps is visually indistinguishable here and halves that cost.
+    const FRAME_MS = 1000 / 30;
+    let lastFrame = 0;
     const update = (t: number) => {
       animateId = requestAnimationFrame(update);
-      // Skip render when off-screen (RAF loop keeps running for smooth resume)
-      if (!isVisibleRef.current) return;
+      // Skip render when off-screen or the tab is backgrounded (the RAF loop
+      // keeps ticking so it resumes cleanly).
+      if (!isVisibleRef.current || document.hidden) return;
+      if (t - lastFrame < FRAME_MS) return;
+      lastFrame = t;
       const { time = t * 0.01, speed = 1.0 } = propsRef.current;
       if (program) {
         program.uniforms.uTime.value = time * speed * 0.1;

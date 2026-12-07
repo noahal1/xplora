@@ -19,6 +19,7 @@ import { TMDBDetailModal } from "./shared/TMDBDetailModal";
 import { ResultsSection } from "./tabs/recommend/ResultsSection";
 import { TasteReel } from "./tabs/recommend/TasteReel";
 import { AddToPlaylistModal, type PlaylistTargetItem } from "./PlaylistsTab/AddToPlaylistModal";
+import { useRevalidateOnActivation } from "../context/TabActivation";
 
 
 export function RecommendTab() {
@@ -85,9 +86,11 @@ export function RecommendTab() {
   // In-memory cache: normalized title → poster_url, persists across session views
   const tmdbPosterCacheRef = useRef<Map<string, string>>(new Map());
 
-  // Load watched movies + wishlist titles from DB on mount
-  const loadMoviesFromDB = useCallback(async () => {
-    setLoadingMovies(true);
+  // Load watched movies + wishlist titles from DB on mount.
+  // `silent` is used for background revalidation when the tab is re-activated:
+  // cached UI stays visible, no loading screen, no error toast.
+  const loadMoviesFromDB = useCallback(async (silent = false) => {
+    if (!silent) setLoadingMovies(true);
     try {
       // Playlist fetch is best-effort — a failure must not block the core
       // movie/wishlist data (Promise.all would reject the whole batch).
@@ -106,6 +109,7 @@ export function RecommendTab() {
           year: m.year,
           genre: m.genre,
           media_type: m.media_type,
+          poster_url: m.poster_url,
         }))
       );
       setWishlistTitles(
@@ -119,12 +123,18 @@ export function RecommendTab() {
       );
       setPlaylists(playlistResult.playlists);
     } catch (err) {
-      console.error("Failed to load movies:", err);
-      toastRef.current(tRef.current("recommend.load_error"), "error");
+      if (!silent) {
+        console.error("Failed to load movies:", err);
+        toastRef.current(tRef.current("recommend.load_error"), "error");
+      }
     } finally {
-      setLoadingMovies(false);
+      if (!silent) setLoadingMovies(false);
     }
   }, []);
+
+  // Revalidate quietly when returning to this tab (data may have changed in a
+  // sibling tab while this one was kept alive off-screen).
+  useRevalidateOnActivation("/recommend", () => { void loadMoviesFromDB(true); });
 
   // Fetch health to know which AI models are configured
   useEffect(() => {

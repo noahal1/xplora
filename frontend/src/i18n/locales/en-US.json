@@ -77,6 +77,7 @@
     "add_to_list": "Add",
     "added": "Added \"{{title}}\"",
     "add_failed": "Add failed: {{message}}",
+    "converted_from_wishlist": "Moved \"{{title}}\" from wishlist to watched",
     "search_hint": "Search movies from TMDB or TVmaze and add them to your watched list",
     "view_list": "List",
     "view_grid": "Grid",

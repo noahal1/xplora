@@ -16,6 +16,7 @@ import { useSort } from "../hooks/useSort";
 import { groupTVSeries } from "../utils/groupTVSeries";
 import type { TVSeriesGroup } from "../utils/groupTVSeries";
 import FadeContent from "./FadeContent";
+import { useRevalidateOnActivation } from "../context/TabActivation";
 import { EmptyState } from "./EmptyState";
 import { GenreFilter } from "./GenreFilter";
 import { CountryFilter } from "./CountryFilter";
@@ -100,7 +101,9 @@ export function WatchedTab() {
   // ── Load data from API ──
 
   const loadMovies = useCallback(async (page: number, q: string, sortF: string, sortD: string, rating: string, mediaType: string, genre: Set<string>, country: Set<string>, signal?: AbortSignal) => {
-    setLoading(true);
+    // Only show the spinner on a cold load. On re-activation the cached list is
+    // already on screen, so keep it visible while the quiet refresh runs.
+    setLoading(mediaRef.current.length === 0);
     let ratingMin: number | undefined;
     let ratingMax: number | undefined;
     if (rating && rating !== "all") {
@@ -124,6 +127,7 @@ export function WatchedTab() {
         signal,
       });
       if (signal?.aborted) return;
+      mediaRef.current = data.media;
       setMedia(data.media);
       setTotal(data.total);
     } catch (err) {
@@ -143,6 +147,9 @@ export function WatchedTab() {
 
   // Auto-refresh when background enrichment completes
   useEnrichReload(() => setReloadTrigger((n) => n + 1));
+
+  // Quietly re-pull the current page when reactivated (kept alive off-screen).
+  useRevalidateOnActivation("/watched", () => setReloadTrigger((n) => n + 1));
 
   // ── Import helpers ──
 

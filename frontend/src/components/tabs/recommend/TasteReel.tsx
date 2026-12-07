@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { TFunction } from "i18next";
 import type { MediaItem } from "../../../types";
 
@@ -8,6 +8,30 @@ interface TasteReelProps {
 }
 
 const FRAME_COUNT = 6;
+
+/** One film frame: poster when available, full title as the fallback plate. */
+function ReelFrame({ movie }: { movie: MediaItem }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const showPoster = movie.poster_url && !imgFailed;
+
+  return (
+    <figure className="reel-frame" title={movie.title}>
+      {showPoster ? (
+        <img
+          src={movie.poster_url!}
+          alt={movie.title}
+          loading="lazy"
+          onError={() => setImgFailed(true)}
+        />
+      ) : (
+        <span className="reel-frame-fallback" aria-hidden="true">
+          <span className="reel-frame-title">{movie.title}</span>
+        </span>
+      )}
+      <figcaption className="reel-frame-number">{movie.rating.toFixed(1)}</figcaption>
+    </figure>
+  );
+}
 
 /** A filmstrip of the user's highest-rated watched films — the AI's evidence. */
 export function TasteReel({ movies, t }: TasteReelProps) {
@@ -19,14 +43,7 @@ export function TasteReel({ movies, t }: TasteReelProps) {
 
   const framesMarkup = frames.map((movie, i) =>
     movie ? (
-      <figure className="reel-frame" key={i}>
-        {movie.poster_url ? (
-          <img src={movie.poster_url} alt="" loading="lazy" />
-        ) : (
-          <span className="reel-frame-fallback" aria-hidden="true">{movie.title.slice(0, 2)}</span>
-        )}
-        <figcaption className="reel-frame-number">{movie.rating.toFixed(1)}</figcaption>
-      </figure>
+      <ReelFrame movie={movie} key={i} />
     ) : (
       <figure className="reel-frame reel-frame-empty" key={i} aria-hidden="true" />
     )

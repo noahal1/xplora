@@ -4,6 +4,7 @@ import { useToast } from "../context/ToastContext";
 import type { MediaSearchResult, ExternalDetail, MediaDetail } from "../types";
 import * as api from "../api";
 import FadeContent from "./FadeContent";
+import { useRevalidateOnActivation } from "../context/TabActivation";
 import { ProgressiveImage } from "./ProgressiveImage";
 import { TMDBDetailModal } from "./shared/TMDBDetailModal";
 import MorphSlider from "./MorphSlider";
@@ -149,6 +150,9 @@ export function DiscoverTab() {
   useEffect(() => {
     loadWishlist();
   }, [loadWishlist]);
+
+  // Quietly refresh the wishlist when reactivated (added items from other tabs).
+  useRevalidateOnActivation("/discover", () => { void loadWishlist(); });
 
   useEffect(() => {
     fetchSection(section, mediaType, timeWindow, 1);

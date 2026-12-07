@@ -1,1 +1,1 @@
-VERSION = "voyage-2.8.3"
+VERSION = "voyage-2.8.4"
