@@ -52,7 +52,11 @@ jobs:
       - name: Run tests
         working-directory: backend
         env:
-          # database.py requires a connection string at import time; the tests
-          # mock all DB access, so a local SQLite URL is enough.
-          DATABASE_URL: sqlite:///data/xplora.db
+          # database.py requires a connection string at import time and creates
+          # the parent directory of the SQLite file. On Linux a relative URL
+          # such as sqlite:///data/xplora.db resolves to the absolute path
+          # /data/xplora.db, which the runner cannot create — so point it at
+          # the runner's writable temp directory instead. The tests mock all
+          # DB access, so no real database is needed.
+          DATABASE_URL: "sqlite:///${{ runner.temp }}/xplora-test.db"
         run: python -m pytest -v
